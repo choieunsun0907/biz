@@ -650,10 +650,17 @@ function shiftNum(v, delta){
     return dec ? n.toFixed(1).replace(/\.0$/,'') : String(Math.round(n));
   });
 }
-function viewChart(d){
+function viewChart(d, forExport){
   const ch=d?.size_chart||{}; const h=ch.headers||[], rows=ch.rows||[];
   const a = isApparel(d) ? adjCm() : 0;
-  return {headers:h, rows: rows.map(r=>r.map((v,c)=> c>0 && /cm/i.test(h[c]||'') ? shiftNum(v,a) : v)), adj:a};
+  let out = rows.map(r=>r.map((v,c)=> c>0 && /cm/i.test(h[c]||'') ? shiftNum(v,a) : v));
+  if(forExport){
+    // 이미지·HTML·엑셀(CSV/TSV) 저장 시: 사이즈 외 값이 전부 비어 있는 행은 생략 (화면에는 그대로 둠)
+    // 모든 행이 비어 있으면 제목만 남는 표가 되므로 그대로 둔다.
+    const kept = out.filter(r=>r.slice(1).some(v=>!isBlank(v)));
+    if(kept.length) out = kept;
+  }
+  return {headers:h, rows:out, adj:a};
 }
 
 function filledCount(d){
@@ -762,6 +769,7 @@ function renderCard(r, idx){
   const specs = d.specs && typeof d.specs==='object' ? Object.entries(d.specs).filter(([k])=>!headKeys.test(String(k).trim())) : [];
   if(isApparel(d) && d.size_chart?.headers?.length && d.size_chart.headers.join('|')!==['사이즈',...reqOf(d).map(x=>x.label)].join('|')){ normalizeApparel(d); d.missing=apparelMissing(d); }
   const view = viewChart(d);
+  const omitN = view.rows.length - viewChart(d,true).rows.length;
   const headers = view.headers, rows = view.rows;
   const apparel = isApparel(d);
   const miss = d.missing || chartMissing(d);
@@ -774,7 +782,7 @@ function renderCard(r, idx){
       <thead><tr>${headers.map((h,c)=>`<th contenteditable data-r="-1" data-c="${c}">${esc(h)}</th>`).join('')}</tr></thead>
       <tbody>${rows.map((row,ri)=>`<tr>${headers.map((_,c)=>{ const v=row[c]??''; return `<td contenteditable data-r="${ri}" data-c="${c}"${isBlank(v)&&c>0?' class="missing"':''}>${esc(v)}</td>`;}).join('')}</tr>`).join('')}</tbody>
     </table></div>
-    <div class="hint">${view.adj?`<b style="color:var(--accent2)">표시 보정 ${view.adj>0?'+':''}${view.adj}cm 적용</b> · `:''}${esc(d.chart_basis||'')}${d.chart_image?` · <a href="${esc(d.chart_image)}" target="_blank" rel="noopener">판독한 이미지</a>`:''} · 셀을 클릭해 직접 수정 가능</div>` : '<div class="hint">사이즈표를 찾지 못했습니다. 아래에서 이미지로 보완하세요.</div>';
+    <div class="hint">${view.adj?`<b style="color:var(--accent2)">표시 보정 ${view.adj>0?'+':''}${view.adj}cm 적용</b> · `:''}${omitN>0?`<b style="color:var(--warn)">값이 모두 빈 ${omitN}개 행은 이미지·엑셀 저장 시 제외</b> · `:''}${esc(d.chart_basis||'')}${d.chart_image?` · <a href="${esc(d.chart_image)}" target="_blank" rel="noopener">판독한 이미지</a>`:''} · 셀을 클릭해 직접 수정 가능</div>` : '<div class="hint">사이즈표를 찾지 못했습니다. 아래에서 이미지로 보완하세요.</div>';
   const notes = (Array.isArray(d.fit_notes)&&d.fit_notes.length) ? `<div class="notes"><b>핏 · 착용 팁</b><ul>${d.fit_notes.map(n=>`<li>${esc(n)}</li>`).join('')}</ul></div>`:'';
   const cautions = [...new Set((d.caution||[]).filter(Boolean))];
   const caution = cautions.length ? `<div class="notes" style="background:#fffbeb"><b>⚠ 확인 필요</b><ul>${cautions.map(n=>`<li>${esc(n)}</li>`).join('')}</ul></div>`:'';
@@ -916,7 +924,7 @@ function loadH2C(){
 const EXPORT_SPEC_KEYS = /스터드|핏|소재|무게|렌즈|버전|프레임|발볼|사일로|라인|기술/;
 const EXPORT_SPEC_EXCLUDE = /가격|정가|판매가|price|출시/i;
 function buildExportNode(r){
-  const d=r.data||{}; const vw=viewChart(d); const h=vw.headers, rows=vw.rows;
+  const d=r.data||{}; const vw=viewChart(d,true); const h=vw.headers, rows=vw.rows;
   const ap=isApparel(d);
   const specs=Object.entries(d.specs||{}).filter(([k,v])=>v && !isBlank(v) && typeof v!=='object' && EXPORT_SPEC_KEYS.test(k) && !EXPORT_SPEC_EXCLUDE.test(k) && !/[\d,]+\s*원|₩|\$/.test(String(v))).slice(0,6);
   const meta=[d.style_code&&`품번 ${d.style_code}`, d.color].filter(Boolean);
@@ -989,7 +997,7 @@ function measureGuide(d){
     : '가슴단면: 겨드랑이 아래 좌우 직선 · 어깨: 어깨 끝~끝 · 소매기장: 어깨 끝~소매 끝 · 총장: 목점~밑단';
 }
 function chartHTML(d){
-  const vw=viewChart(d); const h=vw.headers, rows=vw.rows;
+  const vw=viewChart(d,true); const h=vw.headers, rows=vw.rows;
   const th='style="border:1px solid #ddd;padding:8px 10px;background:#f5f5f5;font-weight:700;font-size:13px;text-align:center"';
   const td='style="border:1px solid #ddd;padding:8px 10px;font-size:13px;text-align:center"';
   let html = `<div style="max-width:860px;margin:0 auto;font-family:Pretendard,sans-serif">
@@ -1020,7 +1028,7 @@ $('#csvBtn').onclick=()=>{
   const FIX=['가슴단면(cm)','어깨(cm)','소매기장(cm)','허리단면(cm)','허벅지단면(cm)','밑단단면(cm)','총장(cm)'];
   const lines=[['검색어','브랜드','제품명','품번','컬러','카테고리','구분','정가','사이즈',...FIX,'기타 사이즈항목','표시보정(cm)','사이즈표기준','필수누락','스펙','핏메모','신뢰도','출처'].map(csvCell).join(',')];
   done.forEach(r=>{
-    const d=r.data||{}; const vw=viewChart(d); const h=vw.headers, rows=vw.rows;
+    const d=r.data||{}; const vw=viewChart(d,true); const h=vw.headers, rows=vw.rows;
     const specStr = Object.entries(d.specs||{}).map(([k,v])=>`${k}: ${v}`).join(' / ');
     const kind=apparelKind(d);
     const base=[r.query,d.brand,d.product_name,d.style_code,d.color,d.category,kind==='top'?'상의':kind==='bottom'?'하의':'',d.retail_price];
@@ -1053,7 +1061,7 @@ $('#results').addEventListener('click',e=>{
   else if(act==='saveimg'){ saveImage(r, b); }
   else if(act==='copyhtml'){ copyText(chartHTML(r.data||{})); }
   else if(act==='copytsv'){
-    const vw=viewChart(r.data||{}); const h=vw.headers, rows=vw.rows;
+    const vw=viewChart(r.data||{},true); const h=vw.headers, rows=vw.rows;
     copyText([h.join('\t'),...rows.map(x=>h.map((_,c)=>x[c]??'').join('\t'))].join('\n'));
   }
 });
